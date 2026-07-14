@@ -1,0 +1,11 @@
+.env
+.venv/
+.venv-1/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+node_modules/
+
+# Local Netlify folder
+.netlify/

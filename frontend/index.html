@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="A private command center for internship outreach, lead prioritization, and follow-up tracking."
+    />
+    <meta name="theme-color" content="#12261f" />
+    <title>Signal — Internship Outreach</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="page-noise" aria-hidden="true"></div>
+    <section class="auth-screen" id="authScreen">
+      <div class="auth-card">
+        <span class="brand-mark auth-mark">S</span>
+        <p class="eyebrow">Private workspace</p>
+        <h1>Welcome to <em>Signal.</em></h1>
+        <p>Your internship outreach list is protected. Enter your access password to continue.</p>
+        <form id="loginForm" class="login-form">
+          <label>
+            <span>Access password</span>
+            <input id="passwordInput" type="password" autocomplete="current-password" required autofocus />
+          </label>
+          <p class="login-error" id="loginError" role="alert"></p>
+          <button class="button button-primary" id="loginButton" type="submit">Unlock dashboard</button>
+        </form>
+        <small>Only authenticated sessions can read or change lead data.</small>
+      </div>
+    </section>
+    <header class="topbar">
+      <a class="brand" href="#top" aria-label="Signal dashboard home">
+        <span class="brand-mark">S</span>
+        <span>
+          <strong>Signal</strong>
+          <small>Internship outreach</small>
+        </span>
+      </a>
+
+      <nav class="topnav" aria-label="Primary navigation">
+        <a class="active" href="#queue">Queue</a>
+        <a href="#batches">Batches</a>
+        <a id="docsLink" href="/docs" target="_blank" rel="noreferrer">API</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <span class="connection-pill" id="connectionPill">
+          <span class="status-dot"></span>
+          Connecting
+        </span>
+        <button class="button button-ghost button-small" id="importButton" type="button">
+          Import leads
+        </button>
+        <button class="button button-ghost button-small" id="logoutButton" type="button" hidden>
+          Lock
+        </button>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero shell" aria-labelledby="heroTitle">
+        <div class="hero-copy">
+          <p class="eyebrow">Your outreach command center</p>
+          <h1 id="heroTitle">The right conversation starts <em>here.</em></h1>
+          <p class="hero-description">
+            Your strongest internship leads are scored, grouped, and ready. Start with the people most likely
+            to open the right door.
+          </p>
+          <div class="hero-actions">
+            <button class="button button-primary" id="startBatchButton" type="button">
+              Start Batch 1 <span aria-hidden="true">→</span>
+            </button>
+            <a class="button button-secondary" id="downloadBatchButton" href="/leads/export/batch/1/csv">
+              Download batch
+            </a>
+          </div>
+        </div>
+
+        <div class="hero-focus-card">
+          <div class="focus-card-head">
+            <span>Priority queue</span>
+            <span class="live-label">Live</span>
+          </div>
+          <strong class="focus-number" id="batchOneCount">—</strong>
+          <p>high-fit people in Batch 1</p>
+          <div class="score-orbit" aria-hidden="true">
+            <div class="orbit orbit-one"></div>
+            <div class="orbit orbit-two"></div>
+            <span>100</span>
+          </div>
+          <div class="focus-footer">
+            <span><b id="campusCount">—</b> campus & early-career</span>
+            <span><b id="managerCount">—</b> technical managers</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="stats shell" aria-label="Outreach overview">
+        <article class="stat-card stat-dark">
+          <span class="stat-label">All leads</span>
+          <strong id="totalLeads">—</strong>
+          <span class="stat-note">cleaned and scored</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Email ready</span>
+          <strong id="emailReady">—</strong>
+          <span class="stat-note" id="emailRate">— coverage</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Company matched</span>
+          <strong id="companyMatched">—</strong>
+          <span class="stat-note">enriched with company fit</span>
+        </article>
+        <article class="stat-card stat-accent">
+          <span class="stat-label">Contacted</span>
+          <strong id="contactedCount">—</strong>
+          <span class="stat-note" id="contactedRate">Start with 20 today</span>
+        </article>
+      </section>
+
+      <section class="workspace shell" id="queue">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Daily queue</p>
+            <h2>People worth contacting now</h2>
+          </div>
+          <div class="section-actions">
+            <button class="button button-ghost button-small" id="recalculateButton" type="button">
+              Refresh scores
+            </button>
+          </div>
+        </div>
+
+        <div class="workspace-grid">
+          <section class="lead-panel" aria-label="Lead list">
+            <div class="toolbar">
+              <label class="search-field">
+                <span aria-hidden="true">⌕</span>
+                <span class="sr-only">Search leads</span>
+                <input id="searchInput" type="search" placeholder="Search name, role, or company" />
+              </label>
+
+              <label class="select-field">
+                <span>Batch</span>
+                <select id="batchFilter">
+                  <option value="1">Batch 1</option>
+                  <option value="all">All batches</option>
+                  <option value="2">Batch 2</option>
+                  <option value="3">Batch 3</option>
+                  <option value="4">Batch 4</option>
+                  <option value="5">Batch 5</option>
+                </select>
+              </label>
+
+              <label class="select-field">
+                <span>Status</span>
+                <select id="statusFilter">
+                  <option value="all">Any status</option>
+                  <option value="Not Contacted">Not contacted</option>
+                  <option value="Contacted">Contacted</option>
+                  <option value="Follow-up Due">Follow-up due</option>
+                  <option value="Replied">Replied</option>
+                  <option value="Closed">Closed</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="result-summary">
+              <span id="resultCount">Loading leads…</span>
+              <div class="quick-filters" aria-label="Priority filters">
+                <button class="chip active" data-priority="all" type="button">All</button>
+                <button class="chip" data-priority="A - Contact First" type="button">Priority A</button>
+                <button class="chip" data-priority="B - Strong" type="button">Priority B</button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Score</th>
+                    <th>Person</th>
+                    <th>Company</th>
+                    <th>Fit</th>
+                    <th>Status</th>
+                    <th><span class="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody id="leadRows">
+                  <tr class="loading-row">
+                    <td colspan="6">
+                      <div class="table-loading"><span></span><span></span><span></span></div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="pagination">
+              <span id="pageLabel">Page 1</span>
+              <div>
+                <button class="icon-button" id="previousPage" type="button" aria-label="Previous page">←</button>
+                <button class="icon-button" id="nextPage" type="button" aria-label="Next page">→</button>
+              </div>
+            </div>
+          </section>
+
+          <aside class="insight-rail" id="batches" aria-label="Strategy overview">
+            <section class="insight-card batch-card">
+              <div class="card-heading">
+                <div>
+                  <p class="eyebrow">Strategy</p>
+                  <h3>Batch distribution</h3>
+                </div>
+                <span class="mini-badge">5 waves</span>
+              </div>
+              <div class="batch-bars" id="batchBars"></div>
+            </section>
+
+            <section class="insight-card segment-card">
+              <div class="card-heading">
+                <div>
+                  <p class="eyebrow">Audience</p>
+                  <h3>Who is in your list</h3>
+                </div>
+              </div>
+              <div class="segment-list" id="segmentList"></div>
+            </section>
+
+            <section class="insight-card momentum-card">
+              <span class="momentum-kicker">Today’s momentum</span>
+              <strong id="todayTarget">0 / 20</strong>
+              <div class="momentum-track"><span id="todayProgress"></span></div>
+              <p>Twenty thoughtful messages beat two hundred generic ones.</p>
+            </section>
+          </aside>
+        </div>
+      </section>
+    </main>
+
+    <dialog class="lead-drawer" id="leadDrawer">
+      <form method="dialog" class="drawer-topline">
+        <span class="drawer-batch" id="drawerBatch">Batch —</span>
+        <button class="icon-button" aria-label="Close lead details">×</button>
+      </form>
+      <div class="drawer-body">
+        <div class="person-heading">
+          <span class="avatar avatar-large" id="drawerAvatar">—</span>
+          <div>
+            <p class="eyebrow" id="drawerPriority">Priority —</p>
+            <h2 id="drawerName">Lead name</h2>
+            <p id="drawerRole">Role at company</p>
+          </div>
+        </div>
+
+        <div class="drawer-score-row">
+          <div><span>Lead score</span><strong id="drawerScore">—</strong></div>
+          <div><span>Segment</span><strong id="drawerSegment">—</strong></div>
+        </div>
+
+        <section class="angle-card">
+          <span>Recommended angle</span>
+          <p id="drawerAngle">Select a lead to see their recommended outreach angle.</p>
+          <button class="text-button" id="copyAngleButton" type="button">Copy message starter</button>
+        </section>
+
+        <section class="contact-card">
+          <div class="contact-row">
+            <span>Email</span>
+            <a id="drawerEmail" href="#">—</a>
+          </div>
+          <div class="contact-row">
+            <span>LinkedIn</span>
+            <a id="drawerLinkedIn" href="#" target="_blank" rel="noreferrer">Open profile ↗</a>
+          </div>
+          <div class="contact-row">
+            <span>Location</span>
+            <strong id="drawerLocation">—</strong>
+          </div>
+        </section>
+
+        <label class="drawer-status">
+          <span>Outreach status</span>
+          <select id="drawerStatus">
+            <option>Not Contacted</option>
+            <option>Contacted</option>
+            <option>Follow-up Due</option>
+            <option>Replied</option>
+            <option>Closed</option>
+          </select>
+        </label>
+
+        <div class="drawer-actions">
+          <a class="button button-primary" id="emailLeadButton" href="#">Write email</a>
+          <button class="button button-secondary" id="saveStatusButton" type="button">Save status</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog class="import-dialog" id="importDialog">
+      <form method="dialog" class="dialog-head">
+        <div>
+          <p class="eyebrow">Add leads</p>
+          <h2>Import Excel or CSV</h2>
+        </div>
+        <button class="icon-button" aria-label="Close import dialog">×</button>
+      </form>
+      <form id="importForm" class="import-form">
+        <label class="drop-zone" id="dropZone">
+          <input
+            id="leadFile"
+            name="file"
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.csv,text/csv"
+            required
+          />
+          <span class="drop-icon">＋</span>
+          <strong>Choose an Excel or CSV file</strong>
+          <span>Boomerang, Apollo, and common lead-export headers are supported.</span>
+        </label>
+        <button class="button button-primary" id="uploadButton" type="submit">Import leads</button>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="./config.js"></script>
+    <script src="./app.js" defer></script>
+  </body>
+</html>

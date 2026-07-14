@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:16
+    container_name: internship_outreach_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: internship_outreach
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d internship_outreach"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build: .
+    container_name: internship_outreach_api
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/internship_outreach
+      APP_NAME: Internship Outreach API
+      APP_ENV: development
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - .:/app
+
+volumes:
+  postgres_data:
