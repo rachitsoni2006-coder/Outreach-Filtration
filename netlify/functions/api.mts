@@ -275,7 +275,7 @@ async function listEmailDrafts() {
     FROM email_drafts d
     JOIN lead_contacts l ON l.id = d.lead_id
     ORDER BY
-      CASE d.status WHEN 'Ready' THEN 1 WHEN 'Opened' THEN 2 WHEN 'Sent' THEN 3 ELSE 4 END,
+      CASE d.status WHEN 'Opened' THEN 1 WHEN 'Ready' THEN 2 WHEN 'Sent' THEN 3 ELSE 4 END,
       l.lead_score DESC, d.updated_at DESC
     LIMIT 100`,
     db.sql`SELECT
