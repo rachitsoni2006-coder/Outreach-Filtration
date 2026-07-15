@@ -229,8 +229,207 @@ function strategyFor(lead: Record<string, string | number | null>) {
   return { lead_score: score, lead_priority: leadPriority, lead_segment: segment, batch_number: batch, recommended_outreach_angle: angle };
 }
 
+function draftCopyFor(lead: Record<string, unknown>) {
+  const firstName = String(lead.first_name || lead.full_name || "there").trim().split(/\s+/)[0];
+  const company = String(lead.company_name || "your company").trim();
+  const title = String(lead.job_title || "your role").trim();
+  const segment = String(lead.lead_segment || "General");
+
+  const subject = segment === "Campus/Early Careers" || segment === "Recruiting/Talent"
+    ? `Internship inquiry — ${company}`
+    : segment === "Technical Manager"
+      ? `Software engineering internship — ${company}`
+      : `Exploring an internship at ${company}`;
+
+  const focus = segment === "Campus/Early Careers"
+    ? `I wanted to ask whether ${company} has an internship, graduate, or early-career hiring path I should follow.`
+    : segment === "Recruiting/Talent"
+      ? `I wanted to ask about the right process for software engineering or security-focused internship opportunities at ${company}.`
+      : segment === "Technical Manager"
+        ? `I have been building software projects with a focus on reliable systems and practical security, and I wanted to ask whether your team considers interns or project contributors.`
+        : segment === "Founder/Leadership"
+          ? `I enjoy working hands-on, learning quickly, and contributing wherever a small team needs momentum. I wanted to ask whether there may be an internship or project opportunity at ${company}.`
+          : `I am exploring software engineering internships and would appreciate your guidance on the best team or application path at ${company}.`;
+
+  const body = [
+    `Hi ${firstName},`,
+    "",
+    `I came across your work as ${title} at ${company} and wanted to reach out. ${focus}`,
+    "",
+    "If there is a suitable person or process I should contact, I would really appreciate your guidance. I would be happy to share a concise resume and a few relevant projects.",
+    "",
+    "Best,",
+    "Rachit Soni",
+  ].join("\n");
+
+  return { subject, body };
+}
+
+async function listEmailDrafts() {
+  const [drafts, summary] = await Promise.all([
+    db.sql`SELECT
+      d.id, d.lead_id, d.subject, d.body, d.status, d.opened_in_gmail_at, d.sent_at,
+      d.created_at, d.updated_at, l.full_name, l.first_name, l.job_title, l.company_name,
+      l.work_email, l.lead_score, l.lead_priority, l.lead_segment, l.batch_number,
+      l.outreach_status
+    FROM email_drafts d
+    JOIN lead_contacts l ON l.id = d.lead_id
+    ORDER BY
+      CASE d.status WHEN 'Ready' THEN 1 WHEN 'Opened' THEN 2 WHEN 'Sent' THEN 3 ELSE 4 END,
+      l.lead_score DESC, d.updated_at DESC
+    LIMIT 100`,
+    db.sql`SELECT
+      COUNT(*) FILTER (WHERE status = 'Ready')::int AS ready,
+      COUNT(*) FILTER (WHERE status = 'Opened')::int AS opened,
+      COUNT(*) FILTER (WHERE status = 'Sent')::int AS sent,
+      COUNT(*) FILTER (WHERE status = 'Skipped')::int AS skipped,
+      COUNT(*) FILTER (WHERE sent_at >= DATE_TRUNC('day', NOW()))::int AS sent_today
+    FROM email_drafts`,
+  ]);
+  return {
+    drafts,
+    summary: summary[0] || { ready: 0, opened: 0, sent: 0, skipped: 0, sent_today: 0 },
+  };
+}
+
+async function generateEmailDrafts(request: Request) {
+  const body = await request.json().catch(() => ({}));
+  const limit = Math.min(Math.max(Number(body.limit) || 20, 1), 20);
+  const requestedBatch = body.batch_number === null || body.batch_number === undefined || body.batch_number === ""
+    ? null
+    : Number(body.batch_number);
+  if (requestedBatch !== null && (!Number.isInteger(requestedBatch) || requestedBatch < 1 || requestedBatch > 5)) {
+    return json({ detail: "Batch must be between 1 and 5." }, 400);
+  }
+
+  const candidates = requestedBatch === null
+    ? await db.sql`SELECT l.* FROM lead_contacts l
+      LEFT JOIN email_drafts d ON d.lead_id = l.id
+      WHERE d.id IS NULL AND l.outreach_status = 'Not Contacted'
+        AND l.work_email IS NOT NULL AND l.work_email <> ''
+      ORDER BY l.batch_number ASC NULLS LAST, l.lead_score DESC,
+        CASE WHEN LOWER(COALESCE(l.email_status, '')) = 'verified' THEN 0 ELSE 1 END,
+        l.contact_priority ASC, l.company_name ASC
+      LIMIT ${limit}`
+    : await db.sql`SELECT l.* FROM lead_contacts l
+      LEFT JOIN email_drafts d ON d.lead_id = l.id
+      WHERE d.id IS NULL AND l.outreach_status = 'Not Contacted'
+        AND l.work_email IS NOT NULL AND l.work_email <> ''
+        AND l.batch_number = ${requestedBatch}
+      ORDER BY l.lead_score DESC,
+        CASE WHEN LOWER(COALESCE(l.email_status, '')) = 'verified' THEN 0 ELSE 1 END,
+        l.contact_priority ASC, l.company_name ASC
+      LIMIT ${limit}`;
+
+  const drafts = candidates.map((lead) => ({
+    lead_id: Number(lead.id),
+    ...draftCopyFor(lead),
+    status: "Ready",
+  }));
+
+  if (drafts.length) {
+    const payload = JSON.stringify(drafts);
+    await db.sql`INSERT INTO email_drafts (lead_id, subject, body, status)
+      SELECT lead_id, subject, body, status
+      FROM jsonb_to_recordset(${payload}::jsonb) AS imported(
+        lead_id integer, subject text, body text, status text
+      )
+      ON CONFLICT (lead_id) DO NOTHING`;
+  }
+
+  return json({ created: drafts.length, batch_number: requestedBatch, limit });
+}
+
+async function updateEmailDraft(request: Request, draftId: number) {
+  const body = await request.json().catch(() => ({}));
+  const subject = String(body.subject || "").trim();
+  const message = String(body.body || "").trim();
+  if (!subject || !message) return json({ detail: "A subject and message are required." }, 400);
+  if (subject.length > 500) return json({ detail: "The subject is too long." }, 400);
+  const rows = await db.sql`UPDATE email_drafts
+    SET subject = ${subject}, body = ${message}, updated_at = NOW()
+    WHERE id = ${draftId}
+    RETURNING *`;
+  return rows[0] ? json(rows[0]) : json({ detail: "Draft not found." }, 404);
+}
+
+async function updateEmailDraftStatus(draftId: number, action: string) {
+  const status = action === "opened" ? "Opened" : action === "sent" ? "Sent" : action === "skip" ? "Skipped" : null;
+  if (!status) return json({ detail: "Unknown draft action." }, 400);
+  const rows = action === "opened"
+    ? await db.sql`UPDATE email_drafts SET status = 'Opened', opened_in_gmail_at = NOW(), updated_at = NOW()
+      WHERE id = ${draftId} AND status <> 'Sent' RETURNING *`
+    : action === "sent"
+      ? await db.sql`UPDATE email_drafts SET status = 'Sent', sent_at = COALESCE(sent_at, NOW()), updated_at = NOW()
+        WHERE id = ${draftId} RETURNING *`
+      : await db.sql`UPDATE email_drafts SET status = 'Skipped', updated_at = NOW()
+        WHERE id = ${draftId} AND status <> 'Sent' RETURNING *`;
+  const draft = rows[0];
+  if (!draft) return json({ detail: "Draft not found or already sent." }, 404);
+  if (action === "sent") {
+    await db.sql`UPDATE lead_contacts SET outreach_status = 'Contacted', updated_at = NOW()
+      WHERE id = ${draft.lead_id}`;
+  }
+  return json(draft);
+}
+
 async function listLeads() {
   return db.sql`SELECT * FROM lead_contacts ORDER BY batch_number ASC NULLS LAST, lead_score DESC, contact_priority ASC, company_name ASC`;
+}
+
+async function listLeadSummaries() {
+  return db.sql`SELECT
+    id, company_name, full_name, job_title, city, country, lead_score, lead_priority,
+    lead_segment, batch_number, outreach_status
+    FROM lead_contacts
+    ORDER BY batch_number ASC NULLS LAST, lead_score DESC, contact_priority ASC, company_name ASC`;
+}
+
+async function listLeadPage(url: URL) {
+  const page = Math.max(Number(url.searchParams.get("page")) || 1, 1);
+  const pageSize = Math.min(Math.max(Number(url.searchParams.get("page_size")) || 20, 1), 50);
+  const search = (url.searchParams.get("search") || "").trim().toLowerCase();
+  const searchPattern = `%${search}%`;
+  const batchValue = url.searchParams.get("batch");
+  const batch = batchValue && batchValue !== "all" ? Number(batchValue) : null;
+  const statusValue = url.searchParams.get("status");
+  const status = statusValue && statusValue !== "all" ? statusValue : null;
+  const priorityValue = url.searchParams.get("priority");
+  const priority = priorityValue && priorityValue !== "all" ? priorityValue : null;
+  const offset = (page - 1) * pageSize;
+
+  if (batch !== null && (!Number.isInteger(batch) || batch < 1 || batch > 5)) {
+    return { items: [], total: 0, page, page_size: pageSize, pages: 0 };
+  }
+
+  const rows = await db.sql`WITH filtered AS (
+    SELECT
+      id, company_name, full_name, job_title, city, country, lead_score, lead_priority,
+      lead_segment, batch_number, outreach_status, contact_priority
+    FROM lead_contacts
+    WHERE (${search}::text = '' OR LOWER(CONCAT_WS(' ', full_name, job_title, company_name)) LIKE ${searchPattern})
+      AND (${batch}::int IS NULL OR batch_number = ${batch})
+      AND (${status}::text IS NULL OR outreach_status = ${status})
+      AND (${priority}::text IS NULL OR lead_priority = ${priority})
+  ), paged AS (
+    SELECT * FROM filtered
+    ORDER BY batch_number ASC NULLS LAST, lead_score DESC, contact_priority ASC, company_name ASC
+    LIMIT ${pageSize} OFFSET ${offset}
+  )
+  SELECT
+    COALESCE(JSONB_AGG(TO_JSONB(paged) - 'contact_priority'), '[]'::jsonb) AS items,
+    (SELECT COUNT(*)::int FROM filtered) AS total
+  FROM paged`;
+
+  const result = rows[0] || { items: [], total: 0 };
+  const total = Number(result.total || 0);
+  return {
+    items: result.items || [],
+    total,
+    page,
+    page_size: pageSize,
+    pages: Math.ceil(total / pageSize),
+  };
 }
 
 async function strategySummary() {
@@ -409,6 +608,14 @@ export default async (request: Request) => {
     const count = await db.sql`SELECT COUNT(*)::int AS updated FROM lead_contacts`;
     return json(count[0] || { updated: 0 });
   }
+  if (path === "/email/drafts" && request.method === "GET") return json(await listEmailDrafts());
+  if (path === "/email/drafts/generate" && request.method === "POST") return generateEmailDrafts(request);
+  const draftMatch = path.match(/^\/email\/drafts\/(\d+)$/);
+  if (draftMatch && request.method === "PUT") return updateEmailDraft(request, Number(draftMatch[1]));
+  const draftActionMatch = path.match(/^\/email\/drafts\/(\d+)\/(opened|sent|skip)$/);
+  if (draftActionMatch && request.method === "POST") {
+    return updateEmailDraftStatus(Number(draftActionMatch[1]), draftActionMatch[2]);
+  }
   if (path === "/leads/import/csv" && request.method === "POST") return importLeads(request);
   if (path === "/leads/export/csv" && request.method === "GET") return csvResponse(await listLeads(), "lead_contacts.csv");
   const batchExport = path.match(/^\/leads\/export\/batch\/(\d+)\/csv$/);
@@ -417,8 +624,13 @@ export default async (request: Request) => {
     const leads = await db.sql`SELECT * FROM lead_contacts WHERE batch_number = ${batchNumber} ORDER BY lead_score DESC, contact_priority ASC, company_name ASC`;
     return csvResponse(leads, `lead_batch_${batchNumber}.csv`);
   }
-  if ((path === "/leads" || path === "/leads/") && request.method === "GET") return json(await listLeads());
+  if (path === "/leads/page" && request.method === "GET") return json(await listLeadPage(url));
+  if ((path === "/leads" || path === "/leads/") && request.method === "GET") return json(await listLeadSummaries());
   const leadMatch = path.match(/^\/leads\/(\d+)$/);
+  if (leadMatch && request.method === "GET") {
+    const rows = await db.sql`SELECT * FROM lead_contacts WHERE id = ${Number(leadMatch[1])} LIMIT 1`;
+    return rows[0] ? json(rows[0]) : json({ detail: "Lead contact not found." }, 404);
+  }
   if (leadMatch && request.method === "PUT") {
     const id = Number(leadMatch[1]);
     const body = await request.json();

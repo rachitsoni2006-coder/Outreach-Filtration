@@ -41,6 +41,7 @@
 
       <nav class="topnav" aria-label="Primary navigation">
         <a class="active" href="#queue">Queue</a>
+        <a href="#drafts">Drafts</a>
         <a href="#batches">Batches</a>
         <a id="docsLink" href="/docs" target="_blank" rel="noreferrer">API</a>
       </nav>
@@ -118,6 +119,74 @@
           <strong id="contactedCount">—</strong>
           <span class="stat-note" id="contactedRate">Start with 20 today</span>
         </article>
+      </section>
+
+      <section class="draft-studio shell" id="drafts" aria-labelledby="draftStudioTitle">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Email studio</p>
+            <h2 id="draftStudioTitle">Draft thoughtfully. Send deliberately.</h2>
+          </div>
+          <div class="draft-create-controls">
+            <label class="select-field draft-batch-field">
+              <span>Source batch</span>
+              <select id="draftBatchSelect">
+                <option value="">Best available</option>
+                <option value="1">Batch 1</option>
+                <option value="2">Batch 2</option>
+                <option value="3">Batch 3</option>
+                <option value="4">Batch 4</option>
+                <option value="5">Batch 5</option>
+              </select>
+            </label>
+            <button class="button button-primary" id="generateDraftsButton" type="button">
+              Prepare today’s 20
+            </button>
+          </div>
+        </div>
+
+        <div class="draft-studio-grid">
+          <aside class="draft-guide" aria-label="Email workflow summary">
+            <div class="draft-guide-head">
+              <span class="gmail-mark" aria-hidden="true">M</span>
+              <div>
+                <p class="eyebrow">Human-approved</p>
+                <h3>Gmail review mode</h3>
+              </div>
+            </div>
+            <p class="draft-guide-copy">
+              Signal prepares a personal starting point. You review every word before opening it in Gmail.
+            </p>
+            <div class="draft-metrics">
+              <div><strong id="draftReadyCount">0</strong><span>ready</span></div>
+              <div><strong id="draftSentToday">0</strong><span>sent today</span></div>
+              <div><strong id="draftTotalSent">0</strong><span>sent total</span></div>
+            </div>
+            <ol class="draft-steps">
+              <li><span>1</span>Generate up to 20 high-fit drafts.</li>
+              <li><span>2</span>Edit the subject and message.</li>
+              <li><span>3</span>Open Gmail and send it yourself.</li>
+            </ol>
+            <p class="draft-safety-note">Nothing is sent automatically.</p>
+          </aside>
+
+          <section class="draft-queue-panel" aria-label="Email draft review queue">
+            <header class="draft-queue-head">
+              <div>
+                <p class="eyebrow">Review queue</p>
+                <h3>Messages waiting for you</h3>
+              </div>
+              <span id="draftQueueCount">0 drafts</span>
+            </header>
+            <div class="draft-list" id="draftList">
+              <div class="draft-empty">
+                <span>✦</span>
+                <strong>Your review queue is empty</strong>
+                <p>Prepare today’s drafts to start with the strongest available leads.</p>
+              </div>
+            </div>
+          </section>
+        </div>
       </section>
 
       <section class="workspace shell" id="queue">

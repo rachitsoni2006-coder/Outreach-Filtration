@@ -4,7 +4,14 @@ const PAGE_SIZE = 20;
 const state = {
   summary: null,
   leads: [],
-  filteredLeads: [],
+  localLeads: [],
+  leadDetails: {},
+  leadTotal: 0,
+  leadPages: 1,
+  leadRequestId: 0,
+  drafts: [],
+  draftVisible: 10,
+  draftSummary: { ready: 0, opened: 0, sent: 0, skipped: 0, sent_today: 0 },
   selectedLead: null,
   page: 1,
   priority: "all",
@@ -43,6 +50,13 @@ const elements = {
   todayTarget: document.querySelector("#todayTarget"),
   todayProgress: document.querySelector("#todayProgress"),
   recalculateButton: document.querySelector("#recalculateButton"),
+  draftBatchSelect: document.querySelector("#draftBatchSelect"),
+  generateDraftsButton: document.querySelector("#generateDraftsButton"),
+  draftReadyCount: document.querySelector("#draftReadyCount"),
+  draftSentToday: document.querySelector("#draftSentToday"),
+  draftTotalSent: document.querySelector("#draftTotalSent"),
+  draftQueueCount: document.querySelector("#draftQueueCount"),
+  draftList: document.querySelector("#draftList"),
   leadDrawer: document.querySelector("#leadDrawer"),
   drawerBatch: document.querySelector("#drawerBatch"),
   drawerAvatar: document.querySelector("#drawerAvatar"),
@@ -166,7 +180,7 @@ function renderSummary() {
   if (!summary) return;
 
   const total = summary.total_leads || 0;
-  const contacted = state.leads.filter((lead) => lead.outreach_status !== "Not Contacted").length;
+  const contacted = Math.max(total - Number(summary.not_contacted || 0), 0);
   const contactedToday = Math.min(contacted, 20);
 
   elements.batchOneCount.textContent = formatNumber(summary.by_batch?.["1"]);
@@ -184,6 +198,213 @@ function renderSummary() {
 
   renderBatchBars(summary.by_batch || {});
   renderSegments(summary.by_segment || {});
+}
+
+function renderDrafts() {
+  const summary = state.draftSummary || {};
+  const actionableCount = Number(summary.ready || 0) + Number(summary.opened || 0);
+  elements.draftReadyCount.textContent = formatNumber(actionableCount);
+  elements.draftSentToday.textContent = formatNumber(summary.sent_today);
+  elements.draftTotalSent.textContent = formatNumber(summary.sent);
+  elements.draftQueueCount.textContent = `${formatNumber(actionableCount)} ${actionableCount === 1 ? "draft" : "drafts"}`;
+
+  if (!state.drafts.length) {
+    elements.draftList.innerHTML = `
+      <div class="draft-empty">
+        <span>✦</span>
+        <strong>Your review queue is empty</strong>
+        <p>Prepare today’s drafts to start with the strongest available leads.</p>
+      </div>`;
+    return;
+  }
+
+  const visibleDrafts = state.drafts.slice(0, state.draftVisible);
+  elements.draftList.innerHTML = visibleDrafts
+    .map((draft) => {
+      const locked = draft.status === "Sent" || draft.status === "Skipped";
+      return `
+        <article class="draft-item is-${slug(draft.status)}" data-draft-id="${draft.id}">
+          <header class="draft-item-head">
+            <div class="draft-person">
+              <span class="avatar">${escapeHtml(initials(draft.full_name))}</span>
+              <span class="draft-person-copy">
+                <strong>${escapeHtml(draft.full_name)}</strong>
+                <span>${escapeHtml(draft.job_title)} · ${escapeHtml(draft.company_name)} · Batch ${escapeHtml(draft.batch_number)}</span>
+              </span>
+            </div>
+            <span class="draft-status status-${slug(draft.status)}">${escapeHtml(draft.status)}</span>
+          </header>
+          <label class="draft-field">
+            <span>Subject</span>
+            <input class="draft-subject" value="${escapeHtml(draft.subject)}" ${locked ? "disabled" : ""} />
+          </label>
+          <label class="draft-field">
+            <span>Message to ${escapeHtml(draft.work_email)}</span>
+            <textarea class="draft-body" ${locked ? "disabled" : ""}>${escapeHtml(draft.body)}</textarea>
+          </label>
+          ${locked ? `
+            <div class="draft-actions">
+              <span class="stat-note">${draft.status === "Sent" ? "Marked contacted in Signal." : "Skipped from this review queue."}</span>
+            </div>` : `
+            <div class="draft-actions">
+              <div class="draft-secondary-actions">
+                <button class="button button-ghost button-small" data-draft-action="save" type="button">Save</button>
+                <button class="button button-ghost button-small" data-draft-action="skip" type="button">Skip</button>
+              </div>
+              <div class="draft-secondary-actions">
+                <button class="button button-secondary button-small" data-draft-action="sent" type="button">Mark sent</button>
+                <button class="button button-small gmail-button" data-draft-action="gmail" type="button">Open in Gmail ↗</button>
+              </div>
+            </div>`}
+        </article>`;
+    })
+    .join("") + (state.draftVisible < state.drafts.length ? `
+      <div class="draft-more-row">
+        <button class="button button-ghost button-small" data-draft-action="more" type="button">
+          Show ${formatNumber(Math.min(10, state.drafts.length - state.draftVisible))} more drafts
+        </button>
+      </div>` : "");
+}
+
+function draftValues(draftId) {
+  const card = elements.draftList.querySelector(`[data-draft-id="${draftId}"]`);
+  if (!card) return null;
+  return {
+    subject: card.querySelector(".draft-subject")?.value.trim() || "",
+    body: card.querySelector(".draft-body")?.value.trim() || "",
+  };
+}
+
+function gmailComposeUrl(draft, values) {
+  const params = new URLSearchParams({
+    view: "cm",
+    fs: "1",
+    to: draft.work_email,
+    su: values.subject,
+    body: values.body,
+  });
+  return `https://mail.google.com/mail/?${params.toString()}`;
+}
+
+async function saveDraft(draftId, quiet = false) {
+  const values = draftValues(draftId);
+  if (!values?.subject || !values?.body) {
+    showToast("The draft needs both a subject and message.", true);
+    return false;
+  }
+  const updated = await request(`/email/drafts/${draftId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(values),
+  });
+  const index = state.drafts.findIndex((draft) => draft.id === draftId);
+  if (index >= 0) state.drafts[index] = { ...state.drafts[index], ...updated };
+  if (!quiet) showToast("Draft saved.");
+  return true;
+}
+
+async function loadDrafts() {
+  if (API_BASE !== "/api") {
+    state.drafts = [];
+    state.draftSummary = { ready: 0, opened: 0, sent: 0, skipped: 0, sent_today: 0 };
+    renderDrafts();
+    return;
+  }
+  const result = await request("/email/drafts");
+  state.drafts = result.drafts || [];
+  state.draftSummary = result.summary || {};
+  renderDrafts();
+}
+
+async function generateDrafts() {
+  if (API_BASE !== "/api") {
+    showToast("Draft review is available on the deployed Signal site.", true);
+    return;
+  }
+  elements.generateDraftsButton.disabled = true;
+  elements.generateDraftsButton.textContent = "Preparing…";
+  const selectedBatch = elements.draftBatchSelect.value;
+  try {
+    const result = await request("/email/drafts/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ limit: 20, batch_number: selectedBatch || null }),
+    });
+    state.draftVisible = 10;
+    await loadDrafts();
+    document.querySelector("#drafts").scrollIntoView({ behavior: "smooth" });
+    showToast(result.created
+      ? `${formatNumber(result.created)} personalized drafts are ready for review.`
+      : "No new email-ready leads are available in that batch.");
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    elements.generateDraftsButton.disabled = false;
+    elements.generateDraftsButton.textContent = "Prepare today’s 20";
+  }
+}
+
+async function handleDraftAction(event) {
+  const button = event.target.closest("[data-draft-action]");
+  if (!button) return;
+  const action = button.dataset.draftAction;
+  if (action === "more") {
+    state.draftVisible += 10;
+    renderDrafts();
+    return;
+  }
+  const card = button.closest("[data-draft-id]");
+  const draftId = Number(card?.dataset.draftId);
+  const draft = state.drafts.find((item) => item.id === draftId);
+  if (!draft) return;
+
+  button.disabled = true;
+  try {
+    if (action === "save") {
+      await saveDraft(draftId);
+      return;
+    }
+    if (action === "gmail") {
+      const values = draftValues(draftId);
+      if (!values?.subject || !values?.body) {
+        showToast("The draft needs both a subject and message.", true);
+        return;
+      }
+      window.open(gmailComposeUrl(draft, values), "_blank", "noopener,noreferrer");
+      if (!(await saveDraft(draftId, true))) return;
+      await request(`/email/drafts/${draftId}/opened`, { method: "POST" });
+      await loadDrafts();
+      showToast("Opened in Gmail. Review it once more before sending.");
+      return;
+    }
+    if (action === "sent") {
+      if (!(await saveDraft(draftId, true))) return;
+      await request(`/email/drafts/${draftId}/sent`, { method: "POST" });
+      const leadIndex = state.leads.findIndex((lead) => lead.id === draft.lead_id);
+      if (leadIndex >= 0) state.leads[leadIndex] = { ...state.leads[leadIndex], outreach_status: "Contacted" };
+      if (state.leadDetails[draft.lead_id]) {
+        state.leadDetails[draft.lead_id] = { ...state.leadDetails[draft.lead_id], outreach_status: "Contacted" };
+      }
+      const [summary] = await Promise.all([
+        request("/leads/strategy/summary"),
+        loadDrafts(),
+        loadLeadPage(),
+      ]);
+      state.summary = summary;
+      renderSummary();
+      showToast(`${draft.full_name} marked as contacted.`);
+      return;
+    }
+    if (action === "skip") {
+      await request(`/email/drafts/${draftId}/skip`, { method: "POST" });
+      await loadDrafts();
+      showToast("Draft skipped. Nothing was sent.");
+    }
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function renderBatchBars(batches) {
@@ -215,32 +436,61 @@ function renderSegments(segments) {
     .join("");
 }
 
-function applyFilters() {
-  const query = elements.searchInput.value.trim().toLowerCase();
-  const batch = elements.batchFilter.value;
-  const status = elements.statusFilter.value;
-
-  state.filteredLeads = state.leads.filter((lead) => {
-    const haystack = `${lead.full_name} ${lead.job_title} ${lead.company_name}`.toLowerCase();
-    return (
-      (!query || haystack.includes(query)) &&
-      (batch === "all" || String(lead.batch_number) === batch) &&
-      (status === "all" || lead.outreach_status === status) &&
-      (state.priority === "all" || lead.lead_priority === state.priority)
-    );
+function leadPagePath() {
+  const params = new URLSearchParams({
+    page: String(state.page),
+    page_size: String(PAGE_SIZE),
   });
+  const search = elements.searchInput.value.trim();
+  if (search) params.set("search", search);
+  if (elements.batchFilter.value !== "all") params.set("batch", elements.batchFilter.value);
+  if (elements.statusFilter.value !== "all") params.set("status", elements.statusFilter.value);
+  if (state.priority !== "all") params.set("priority", state.priority);
+  return `/leads/page?${params.toString()}`;
+}
 
-  const totalPages = Math.max(1, Math.ceil(state.filteredLeads.length / PAGE_SIZE));
-  state.page = Math.min(state.page, totalPages);
+function applyLeadPage(result) {
+  state.leads = result.items || [];
+  state.leadTotal = Number(result.total || 0);
+  state.leadPages = Math.max(Number(result.pages || 0), 1);
+  state.page = Math.min(Math.max(Number(result.page || 1), 1), state.leadPages);
   renderLeads();
 }
 
-function renderLeads() {
-  const totalPages = Math.max(1, Math.ceil(state.filteredLeads.length / PAGE_SIZE));
-  const start = (state.page - 1) * PAGE_SIZE;
-  const pageLeads = state.filteredLeads.slice(start, start + PAGE_SIZE);
+async function loadLeadPage() {
+  if (API_BASE !== "/api") {
+    const query = elements.searchInput.value.trim().toLowerCase();
+    const batch = elements.batchFilter.value;
+    const status = elements.statusFilter.value;
+    const filtered = state.localLeads.filter((lead) => {
+      const haystack = `${lead.full_name} ${lead.job_title} ${lead.company_name}`.toLowerCase();
+      return (!query || haystack.includes(query)) &&
+        (batch === "all" || String(lead.batch_number) === batch) &&
+        (status === "all" || lead.outreach_status === status) &&
+        (state.priority === "all" || lead.lead_priority === state.priority);
+    });
+    state.leadTotal = filtered.length;
+    state.leadPages = Math.max(1, Math.ceil(state.leadTotal / PAGE_SIZE));
+    state.page = Math.min(state.page, state.leadPages);
+    state.leads = filtered.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
+    renderLeads();
+    return;
+  }
+  const requestId = ++state.leadRequestId;
+  const result = await request(leadPagePath());
+  if (requestId !== state.leadRequestId) return;
+  applyLeadPage(result);
+}
 
-  elements.resultCount.textContent = `${formatNumber(state.filteredLeads.length)} leads match this view`;
+function applyFilters() {
+  loadLeadPage().catch((error) => showToast(`Could not update the lead list: ${error.message}`, true));
+}
+
+function renderLeads() {
+  const totalPages = Math.max(1, state.leadPages);
+  const pageLeads = state.leads;
+
+  elements.resultCount.textContent = `${formatNumber(state.leadTotal)} leads match this view`;
   elements.pageLabel.textContent = `Page ${state.page} of ${totalPages}`;
   elements.previousPage.disabled = state.page <= 1;
   elements.nextPage.disabled = state.page >= totalPages;
@@ -278,10 +528,8 @@ function renderLeads() {
     .join("");
 }
 
-function openLead(leadId) {
-  const lead = state.leads.find((item) => item.id === Number(leadId));
-  if (!lead) return;
-
+function populateLeadDrawer(lead) {
+  const detailsLoaded = Object.prototype.hasOwnProperty.call(lead, "work_email");
   state.selectedLead = lead;
   elements.drawerBatch.textContent = `Batch ${lead.batch_number}`;
   elements.drawerAvatar.textContent = initials(lead.full_name);
@@ -290,11 +538,11 @@ function openLead(leadId) {
   elements.drawerRole.textContent = `${lead.job_title} at ${lead.company_name}`;
   elements.drawerScore.textContent = lead.lead_score;
   elements.drawerSegment.textContent = lead.lead_segment;
-  elements.drawerAngle.textContent = lead.recommended_outreach_angle || "Use a concise, personal note asking for the best internship or referral path.";
-  elements.drawerEmail.textContent = lead.work_email || "No email available";
+  elements.drawerAngle.textContent = lead.recommended_outreach_angle || (detailsLoaded ? "Use a concise, personal note asking for the best internship or referral path." : "Loading recommended angle…");
+  elements.drawerEmail.textContent = lead.work_email || (detailsLoaded ? "No email available" : "Loading…");
   elements.drawerEmail.href = lead.work_email ? `mailto:${lead.work_email}` : "#";
   elements.drawerLinkedIn.href = lead.linkedin_url || "#";
-  elements.drawerLinkedIn.textContent = lead.linkedin_url ? "Open profile ↗" : "No profile available";
+  elements.drawerLinkedIn.textContent = lead.linkedin_url ? "Open profile ↗" : (detailsLoaded ? "No profile available" : "Loading…");
   elements.drawerLocation.textContent = [lead.city, lead.country].filter(Boolean).join(", ") || "—";
   elements.drawerStatus.value = lead.outreach_status;
 
@@ -302,7 +550,24 @@ function openLead(leadId) {
   const body = encodeURIComponent(buildMessageStarter(lead));
   elements.emailLeadButton.href = lead.work_email ? `mailto:${lead.work_email}?subject=${subject}&body=${body}` : "#";
   elements.emailLeadButton.setAttribute("aria-disabled", lead.work_email ? "false" : "true");
-  elements.leadDrawer.showModal();
+}
+
+async function openLead(leadId) {
+  const id = Number(leadId);
+  const summary = state.leads.find((item) => item.id === id);
+  if (!summary) return;
+
+  populateLeadDrawer(state.leadDetails[id] || summary);
+  if (!elements.leadDrawer.open) elements.leadDrawer.showModal();
+  if (API_BASE !== "/api" || state.leadDetails[id]) return;
+
+  try {
+    const lead = await request(`/leads/${id}`);
+    state.leadDetails[id] = lead;
+    if (state.selectedLead?.id === id) populateLeadDrawer(lead);
+  } catch (error) {
+    showToast(`Could not load lead details: ${error.message}`, true);
+  }
 }
 
 function buildMessageStarter(lead) {
@@ -323,9 +588,18 @@ async function saveStatus() {
       body: JSON.stringify({ outreach_status: nextStatus }),
     });
     const index = state.leads.findIndex((lead) => lead.id === updated.id);
-    state.leads[index] = updated;
+    if (index >= 0) state.leads[index] = { ...state.leads[index], ...updated };
+    if (API_BASE !== "/api") {
+      const localIndex = state.localLeads.findIndex((lead) => lead.id === updated.id);
+      if (localIndex >= 0) state.localLeads[localIndex] = updated;
+    }
+    state.leadDetails[updated.id] = updated;
     state.selectedLead = updated;
-    applyFilters();
+    const [summary] = await Promise.all([
+      request("/leads/strategy/summary"),
+      loadLeadPage(),
+    ]);
+    state.summary = summary;
     renderSummary();
     showToast(`${updated.full_name} marked as ${updated.outreach_status}.`);
   } catch (error) {
@@ -390,15 +664,24 @@ function showToast(message, isError = false) {
 
 async function loadDashboard() {
   try {
-    const [summary, leads] = await Promise.all([
+    const [summary, leadResult] = await Promise.all([
       request("/leads/strategy/summary"),
-      request("/leads/"),
+      API_BASE === "/api" ? request(leadPagePath()) : request("/leads/"),
     ]);
     state.summary = summary;
-    state.leads = leads;
+    if (API_BASE === "/api") {
+      applyLeadPage(leadResult);
+    } else {
+      state.localLeads = leadResult;
+      await loadLeadPage();
+    }
     setConnection(true);
     renderSummary();
-    applyFilters();
+    await loadDrafts().catch((error) => {
+      state.drafts = [];
+      renderDrafts();
+      showToast(`Email studio unavailable: ${error.message}`, true);
+    });
   } catch (error) {
     setConnection(false);
     elements.leadRows.innerHTML = `<tr><td colspan="6"><div class="empty-state">Could not reach the outreach API. ${escapeHtml(error.message)}</div></td></tr>`;
@@ -407,8 +690,11 @@ async function loadDashboard() {
 }
 
 elements.searchInput.addEventListener("input", () => {
-  state.page = 1;
-  applyFilters();
+  window.clearTimeout(applyFilters.searchTimeout);
+  applyFilters.searchTimeout = window.setTimeout(() => {
+    state.page = 1;
+    applyFilters();
+  }, 220);
 });
 
 elements.batchFilter.addEventListener("change", () => {
@@ -432,13 +718,13 @@ document.querySelectorAll("[data-priority]").forEach((button) => {
 });
 
 elements.previousPage.addEventListener("click", () => {
-  state.page -= 1;
-  renderLeads();
+  state.page = Math.max(1, state.page - 1);
+  applyFilters();
 });
 
 elements.nextPage.addEventListener("click", () => {
-  state.page += 1;
-  renderLeads();
+  state.page = Math.min(state.leadPages, state.page + 1);
+  applyFilters();
 });
 
 elements.leadRows.addEventListener("click", (event) => {
@@ -462,6 +748,8 @@ elements.startBatchButton.addEventListener("click", () => {
 });
 
 elements.recalculateButton.addEventListener("click", recalculateScores);
+elements.generateDraftsButton.addEventListener("click", generateDrafts);
+elements.draftList.addEventListener("click", handleDraftAction);
 elements.saveStatusButton.addEventListener("click", saveStatus);
 elements.importButton.addEventListener("click", () => elements.importDialog.showModal());
 elements.importForm.addEventListener("submit", importLeads);
