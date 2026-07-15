@@ -1,5 +1,6 @@
 const API_BASE = (window.OUTREACH_CONFIG?.apiBaseUrl || "").replace(/\/$/, "");
 const PAGE_SIZE = 20;
+const SENDER_EMAIL_KEY = "signal_sender_email";
 
 const state = {
   summary: null,
@@ -52,6 +53,9 @@ const elements = {
   recalculateButton: document.querySelector("#recalculateButton"),
   draftBatchSelect: document.querySelector("#draftBatchSelect"),
   generateDraftsButton: document.querySelector("#generateDraftsButton"),
+  senderEmailInput: document.querySelector("#senderEmailInput"),
+  saveSenderEmailButton: document.querySelector("#saveSenderEmailButton"),
+  senderAccountStatus: document.querySelector("#senderAccountStatus"),
   draftReadyCount: document.querySelector("#draftReadyCount"),
   draftSentToday: document.querySelector("#draftSentToday"),
   draftTotalSent: document.querySelector("#draftTotalSent"),
@@ -275,8 +279,43 @@ function draftValues(draftId) {
   };
 }
 
-function gmailComposeUrl(draft, values) {
+function getSenderEmail() {
+  try {
+    return window.localStorage.getItem(SENDER_EMAIL_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function renderSenderAccount() {
+  const email = getSenderEmail();
+  elements.senderEmailInput.value = email;
+  elements.senderAccountStatus.textContent = email
+    ? `Gmail will open with ${email}`
+    : "Choose the work account Gmail should open.";
+  elements.senderAccountStatus.classList.toggle("configured", Boolean(email));
+}
+
+function saveSenderAccount() {
+  const email = elements.senderEmailInput.value.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    showToast("Enter a valid work email address.", true);
+    elements.senderEmailInput.focus();
+    return;
+  }
+  try {
+    window.localStorage.setItem(SENDER_EMAIL_KEY, email);
+  } catch {
+    showToast("Your browser blocked saving this account setting.", true);
+    return;
+  }
+  renderSenderAccount();
+  showToast(`Gmail sender changed to ${email}.`);
+}
+
+function gmailComposeUrl(draft, values, senderEmail) {
   const params = new URLSearchParams({
+    authuser: senderEmail,
     view: "cm",
     fs: "1",
     to: draft.work_email,
@@ -370,7 +409,14 @@ async function handleDraftAction(event) {
         showToast("The draft needs both a subject and message.", true);
         return;
       }
-      window.open(gmailComposeUrl(draft, values), "_blank", "noopener,noreferrer");
+      const senderEmail = getSenderEmail();
+      if (!senderEmail) {
+        showToast("Set your work Gmail account before opening a draft.", true);
+        elements.senderEmailInput.focus();
+        elements.senderEmailInput.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      window.open(gmailComposeUrl(draft, values, senderEmail), "_blank", "noopener,noreferrer");
       if (!(await saveDraft(draftId, true))) return;
       await request(`/email/drafts/${draftId}/opened`, { method: "POST" });
       await loadDrafts();
@@ -750,6 +796,10 @@ elements.startBatchButton.addEventListener("click", () => {
 elements.recalculateButton.addEventListener("click", recalculateScores);
 elements.generateDraftsButton.addEventListener("click", generateDrafts);
 elements.draftList.addEventListener("click", handleDraftAction);
+elements.saveSenderEmailButton.addEventListener("click", saveSenderAccount);
+elements.senderEmailInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") saveSenderAccount();
+});
 elements.saveStatusButton.addEventListener("click", saveStatus);
 elements.importButton.addEventListener("click", () => elements.importDialog.showModal());
 elements.importForm.addEventListener("submit", importLeads);
@@ -788,4 +838,5 @@ async function bootstrap() {
   }
 }
 
+renderSenderAccount();
 bootstrap();

@@ -157,6 +157,20 @@
             <p class="draft-guide-copy">
               Signal prepares a personal starting point. You review every word before opening it in Gmail.
             </p>
+            <div class="sender-account-card">
+              <label for="senderEmailInput">Sending Gmail account</label>
+              <div class="sender-account-row">
+                <input
+                  id="senderEmailInput"
+                  type="email"
+                  inputmode="email"
+                  autocomplete="email"
+                  placeholder="you@work.com"
+                />
+                <button id="saveSenderEmailButton" type="button">Use account</button>
+              </div>
+              <small id="senderAccountStatus">Choose the work account Gmail should open.</small>
+            </div>
             <div class="draft-metrics">
               <div><strong id="draftReadyCount">0</strong><span>ready</span></div>
               <div><strong id="draftSentToday">0</strong><span>sent today</span></div>

@@ -626,6 +626,74 @@ h1 em {
   line-height: 1.55;
 }
 
+.sender-account-card {
+  margin-bottom: 18px;
+  padding: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.sender-account-card > label {
+  display: block;
+  margin-bottom: 7px;
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.sender-account-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px;
+}
+
+.sender-account-row input {
+  min-width: 0;
+  min-height: 39px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 9px;
+  outline: 0;
+  background: rgba(255, 255, 255, 0.09);
+  color: white;
+  font-size: 11px;
+}
+
+.sender-account-row input::placeholder {
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.sender-account-row input:focus {
+  border-color: var(--mint);
+}
+
+.sender-account-row button {
+  min-height: 39px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--mint);
+  color: var(--forest-deep);
+  cursor: pointer;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.sender-account-card small {
+  display: block;
+  margin-top: 8px;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.sender-account-card small.configured {
+  color: var(--mint);
+}
+
 .draft-metrics {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
