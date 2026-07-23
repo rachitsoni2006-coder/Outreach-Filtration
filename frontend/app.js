@@ -13,6 +13,9 @@ const state = {
   drafts: [],
   draftVisible: 10,
   draftSummary: { ready: 0, opened: 0, sent: 0, skipped: 0, sent_today: 0 },
+  followUps: [],
+  followUpVisible: 10,
+  followUpSummary: { due: 0, upcoming: 0, sent: 0, skipped: 0 },
   selectedLead: null,
   page: 1,
   priority: "all",
@@ -61,6 +64,10 @@ const elements = {
   draftTotalSent: document.querySelector("#draftTotalSent"),
   draftQueueCount: document.querySelector("#draftQueueCount"),
   draftList: document.querySelector("#draftList"),
+  followUpDueCount: document.querySelector("#followUpDueCount"),
+  followUpUpcomingCount: document.querySelector("#followUpUpcomingCount"),
+  followUpSentCount: document.querySelector("#followUpSentCount"),
+  followUpList: document.querySelector("#followUpList"),
   leadDrawer: document.querySelector("#leadDrawer"),
   drawerBatch: document.querySelector("#drawerBatch"),
   drawerAvatar: document.querySelector("#drawerAvatar"),
@@ -270,12 +277,93 @@ function renderDrafts() {
       </div>` : "");
 }
 
+function formatSentDate(value) {
+  if (!value) return "Sent date unavailable";
+  return `Original sent ${new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(value))}`;
+}
+
+function renderFollowUps() {
+  const summary = state.followUpSummary || {};
+  elements.followUpDueCount.textContent = formatNumber(summary.due);
+  elements.followUpUpcomingCount.textContent = formatNumber(summary.upcoming);
+  elements.followUpSentCount.textContent = formatNumber(summary.sent);
+
+  if (!state.followUps.length) {
+    elements.followUpList.innerHTML = `
+      <div class="draft-empty follow-up-empty">
+        <span>↻</span>
+        <strong>No follow-ups are due</strong>
+        <p>${Number(summary.upcoming || 0)
+          ? `${formatNumber(summary.upcoming)} sent ${Number(summary.upcoming) === 1 ? "message is" : "messages are"} still inside the five-day waiting period.`
+          : "Messages you mark as sent will appear here five days later."}</p>
+      </div>`;
+    return;
+  }
+
+  const visibleFollowUps = state.followUps.slice(0, state.followUpVisible);
+  elements.followUpList.innerHTML = visibleFollowUps
+    .map((followUp) => `
+      <article class="draft-item follow-up-item" data-follow-up-id="${followUp.id}">
+        <header class="draft-item-head">
+          <div class="draft-person">
+            <span class="avatar">${escapeHtml(initials(followUp.full_name))}</span>
+            <span class="draft-person-copy">
+              <strong>${escapeHtml(followUp.full_name)}</strong>
+              <span>${escapeHtml(followUp.job_title)} · ${escapeHtml(followUp.company_name)} · ${escapeHtml(formatSentDate(followUp.sent_at))}</span>
+            </span>
+          </div>
+          <span class="draft-status status-${slug(followUp.follow_up_status)}">${escapeHtml(followUp.follow_up_status)}</span>
+        </header>
+        <div class="follow-up-context">
+          <span>${escapeHtml(followUp.days_since_sent)} days since your first email</span>
+          <span>Batch ${escapeHtml(followUp.batch_number)}</span>
+        </div>
+        <label class="draft-field">
+          <span>Follow-up subject</span>
+          <input class="follow-up-subject" value="${escapeHtml(followUp.follow_up_subject)}" />
+        </label>
+        <label class="draft-field">
+          <span>Reminder to ${escapeHtml(followUp.work_email)}</span>
+          <textarea class="follow-up-body">${escapeHtml(followUp.follow_up_body)}</textarea>
+        </label>
+        <div class="draft-actions">
+          <div class="draft-secondary-actions">
+            <button class="button button-ghost button-small" data-follow-up-action="save" type="button">Save</button>
+            <button class="button button-ghost button-small" data-follow-up-action="skip" type="button">Skip</button>
+          </div>
+          <div class="draft-secondary-actions">
+            <button class="button button-secondary button-small" data-follow-up-action="sent" type="button">Mark follow-up sent</button>
+            <button class="button button-small gmail-button" data-follow-up-action="gmail" type="button">Open in Gmail ↗</button>
+          </div>
+        </div>
+      </article>`)
+    .join("") + (state.followUpVisible < state.followUps.length ? `
+      <div class="draft-more-row">
+        <button class="button button-ghost button-small" data-follow-up-action="more" type="button">
+          Show ${formatNumber(Math.min(10, state.followUps.length - state.followUpVisible))} more follow-ups
+        </button>
+      </div>` : "");
+}
+
 function draftValues(draftId) {
   const card = elements.draftList.querySelector(`[data-draft-id="${draftId}"]`);
   if (!card) return null;
   return {
     subject: card.querySelector(".draft-subject")?.value.trim() || "",
     body: card.querySelector(".draft-body")?.value.trim() || "",
+  };
+}
+
+function followUpValues(draftId) {
+  const card = elements.followUpList.querySelector(`[data-follow-up-id="${draftId}"]`);
+  if (!card) return null;
+  return {
+    subject: card.querySelector(".follow-up-subject")?.value.trim() || "",
+    body: card.querySelector(".follow-up-body")?.value.trim() || "",
   };
 }
 
@@ -353,6 +441,42 @@ async function loadDrafts() {
   state.drafts = result.drafts || [];
   state.draftSummary = result.summary || {};
   renderDrafts();
+}
+
+async function loadFollowUps() {
+  if (API_BASE !== "/api") {
+    state.followUps = [];
+    state.followUpSummary = { due: 0, upcoming: 0, sent: 0, skipped: 0 };
+    renderFollowUps();
+    return;
+  }
+  const result = await request("/email/follow-ups");
+  state.followUps = result.follow_ups || [];
+  state.followUpSummary = result.summary || {};
+  renderFollowUps();
+}
+
+async function saveFollowUp(draftId, quiet = false) {
+  const values = followUpValues(draftId);
+  if (!values?.subject || !values?.body) {
+    showToast("The follow-up needs both a subject and message.", true);
+    return false;
+  }
+  const updated = await request(`/email/follow-ups/${draftId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(values),
+  });
+  const index = state.followUps.findIndex((followUp) => followUp.id === draftId);
+  if (index >= 0) {
+    state.followUps[index] = {
+      ...state.followUps[index],
+      follow_up_subject: updated.follow_up_subject,
+      follow_up_body: updated.follow_up_body,
+    };
+  }
+  if (!quiet) showToast("Follow-up saved.");
+  return true;
 }
 
 async function generateDrafts() {
@@ -434,6 +558,7 @@ async function handleDraftAction(event) {
       const [summary] = await Promise.all([
         request("/leads/strategy/summary"),
         loadDrafts(),
+        loadFollowUps(),
         loadLeadPage(),
       ]);
       state.summary = summary;
@@ -445,6 +570,65 @@ async function handleDraftAction(event) {
       await request(`/email/drafts/${draftId}/skip`, { method: "POST" });
       await loadDrafts();
       showToast("Draft skipped. Nothing was sent.");
+    }
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function handleFollowUpAction(event) {
+  const button = event.target.closest("[data-follow-up-action]");
+  if (!button) return;
+  const action = button.dataset.followUpAction;
+  if (action === "more") {
+    state.followUpVisible += 10;
+    renderFollowUps();
+    return;
+  }
+  const card = button.closest("[data-follow-up-id]");
+  const draftId = Number(card?.dataset.followUpId);
+  const followUp = state.followUps.find((item) => item.id === draftId);
+  if (!followUp) return;
+
+  button.disabled = true;
+  try {
+    if (action === "save") {
+      await saveFollowUp(draftId);
+      return;
+    }
+    if (action === "gmail") {
+      const values = followUpValues(draftId);
+      if (!values?.subject || !values?.body) {
+        showToast("The follow-up needs both a subject and message.", true);
+        return;
+      }
+      const senderEmail = getSenderEmail();
+      if (!senderEmail) {
+        showToast("Set your work Gmail account before opening a follow-up.", true);
+        elements.senderEmailInput.focus();
+        elements.senderEmailInput.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      window.open(gmailComposeUrl(followUp, values, senderEmail), "_blank", "noopener,noreferrer");
+      if (!(await saveFollowUp(draftId, true))) return;
+      await request(`/email/follow-ups/${draftId}/opened`, { method: "POST" });
+      await loadFollowUps();
+      showToast("Follow-up opened in Gmail. Review it once more before sending.");
+      return;
+    }
+    if (action === "sent") {
+      if (!(await saveFollowUp(draftId, true))) return;
+      await request(`/email/follow-ups/${draftId}/sent`, { method: "POST" });
+      await Promise.all([loadFollowUps(), loadLeadPage()]);
+      showToast(`Follow-up to ${followUp.full_name} marked as sent.`);
+      return;
+    }
+    if (action === "skip") {
+      await request(`/email/follow-ups/${draftId}/skip`, { method: "POST" });
+      await loadFollowUps();
+      showToast("Follow-up skipped. Nothing was sent.");
     }
   } catch (error) {
     showToast(error.message, true);
@@ -723,9 +907,14 @@ async function loadDashboard() {
     }
     setConnection(true);
     renderSummary();
-    await loadDrafts().catch((error) => {
+    await Promise.all([
+      loadDrafts(),
+      loadFollowUps(),
+    ]).catch((error) => {
       state.drafts = [];
+      state.followUps = [];
       renderDrafts();
+      renderFollowUps();
       showToast(`Email studio unavailable: ${error.message}`, true);
     });
   } catch (error) {
@@ -796,6 +985,7 @@ elements.startBatchButton.addEventListener("click", () => {
 elements.recalculateButton.addEventListener("click", recalculateScores);
 elements.generateDraftsButton.addEventListener("click", generateDrafts);
 elements.draftList.addEventListener("click", handleDraftAction);
+elements.followUpList.addEventListener("click", handleFollowUpAction);
 elements.saveSenderEmailButton.addEventListener("click", saveSenderAccount);
 elements.senderEmailInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter") saveSenderAccount();

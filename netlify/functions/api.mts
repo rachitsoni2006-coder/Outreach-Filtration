@@ -4,6 +4,7 @@ import { readSheet } from "read-excel-file/universal";
 const db = getDatabase();
 const SESSION_COOKIE = "signal_session";
 const SESSION_SECONDS = 60 * 60 * 12;
+const FOLLOW_UP_DELAY_DAYS = 5;
 const ALLOWED_STATUSES = new Set(["Not Contacted", "Contacted", "Follow-up Due", "Replied", "Closed"]);
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -265,6 +266,25 @@ function draftCopyFor(lead: Record<string, unknown>) {
   return { subject, body };
 }
 
+function followUpCopyFor(lead: Record<string, unknown>) {
+  const firstName = String(lead.first_name || lead.full_name || "there").trim().split(/\s+/)[0];
+  const company = String(lead.company_name || "your company").trim();
+  const originalSubject = String(lead.subject || `Internship inquiry — ${company}`).trim();
+  const subject = /^re:/i.test(originalSubject) ? originalSubject : `Re: ${originalSubject}`;
+  const body = [
+    `Hi ${firstName},`,
+    "",
+    `Just following up on my earlier note about internship opportunities at ${company}. I remain very interested in learning whether there might be a suitable team or application route.`,
+    "",
+    "I know things get busy, so even a quick pointer to the right person or process would be genuinely helpful.",
+    "",
+    "Best,",
+    "Rachit Soni",
+  ].join("\n");
+
+  return { subject, body };
+}
+
 async function listEmailDrafts() {
   const [drafts, summary] = await Promise.all([
     db.sql`SELECT
@@ -289,6 +309,61 @@ async function listEmailDrafts() {
   return {
     drafts,
     summary: summary[0] || { ready: 0, opened: 0, sent: 0, skipped: 0, sent_today: 0 },
+  };
+}
+
+async function listEmailFollowUps() {
+  const [rows, summary] = await Promise.all([
+    db.sql`SELECT
+      d.id, d.lead_id, d.subject, d.follow_up_subject, d.follow_up_body,
+      d.follow_up_opened_at, d.sent_at,
+      l.full_name, l.first_name, l.job_title, l.company_name, l.work_email,
+      l.lead_score, l.lead_priority, l.lead_segment, l.batch_number,
+      FLOOR(EXTRACT(EPOCH FROM (NOW() - d.sent_at)) / 86400)::int AS days_since_sent
+    FROM email_drafts d
+    JOIN lead_contacts l ON l.id = d.lead_id
+    WHERE d.status = 'Sent'
+      AND d.sent_at <= NOW() - INTERVAL '5 days'
+      AND d.follow_up_sent_at IS NULL
+      AND d.follow_up_skipped_at IS NULL
+      AND l.outreach_status NOT IN ('Replied', 'Closed')
+    ORDER BY d.sent_at ASC, l.lead_score DESC
+    LIMIT 100`,
+    db.sql`SELECT
+      COUNT(*) FILTER (
+        WHERE d.status = 'Sent'
+          AND d.sent_at <= NOW() - INTERVAL '5 days'
+          AND d.follow_up_sent_at IS NULL
+          AND d.follow_up_skipped_at IS NULL
+          AND l.outreach_status NOT IN ('Replied', 'Closed')
+      )::int AS due,
+      COUNT(*) FILTER (
+        WHERE d.status = 'Sent'
+          AND d.sent_at > NOW() - INTERVAL '5 days'
+          AND d.follow_up_sent_at IS NULL
+          AND d.follow_up_skipped_at IS NULL
+          AND l.outreach_status NOT IN ('Replied', 'Closed')
+      )::int AS upcoming,
+      COUNT(*) FILTER (WHERE d.follow_up_sent_at IS NOT NULL)::int AS sent,
+      COUNT(*) FILTER (WHERE d.follow_up_skipped_at IS NOT NULL)::int AS skipped
+    FROM email_drafts d
+    JOIN lead_contacts l ON l.id = d.lead_id`,
+  ]);
+
+  const followUps = rows.map((row) => {
+    const copy = followUpCopyFor(row);
+    return {
+      ...row,
+      follow_up_subject: row.follow_up_subject || copy.subject,
+      follow_up_body: row.follow_up_body || copy.body,
+      follow_up_status: row.follow_up_opened_at ? "Opened" : "Due",
+    };
+  });
+
+  return {
+    follow_ups: followUps,
+    delay_days: FOLLOW_UP_DELAY_DAYS,
+    summary: summary[0] || { due: 0, upcoming: 0, sent: 0, skipped: 0 },
   };
 }
 
@@ -368,9 +443,80 @@ async function updateEmailDraftStatus(draftId: number, action: string) {
   if (!draft) return json({ detail: "Draft not found or already sent." }, 404);
   if (action === "sent") {
     await db.sql`UPDATE lead_contacts SET outreach_status = 'Contacted', updated_at = NOW()
-      WHERE id = ${draft.lead_id}`;
+      WHERE id = ${draft.lead_id} AND outreach_status NOT IN ('Replied', 'Closed')`;
   }
   return json(draft);
+}
+
+async function updateEmailFollowUp(request: Request, draftId: number) {
+  const body = await request.json().catch(() => ({}));
+  const subject = String(body.subject || "").trim();
+  const message = String(body.body || "").trim();
+  if (!subject || !message) return json({ detail: "A subject and follow-up message are required." }, 400);
+  if (subject.length > 500) return json({ detail: "The follow-up subject is too long." }, 400);
+  const rows = await db.sql`UPDATE email_drafts d
+    SET follow_up_subject = ${subject}, follow_up_body = ${message}, updated_at = NOW()
+    WHERE d.id = ${draftId}
+      AND d.status = 'Sent'
+      AND d.sent_at <= NOW() - INTERVAL '5 days'
+      AND d.follow_up_sent_at IS NULL
+      AND d.follow_up_skipped_at IS NULL
+      AND EXISTS (
+        SELECT 1 FROM lead_contacts l
+        WHERE l.id = d.lead_id AND l.outreach_status NOT IN ('Replied', 'Closed')
+      )
+    RETURNING d.*`;
+  return rows[0] ? json(rows[0]) : json({ detail: "Follow-up is not due or is already completed." }, 404);
+}
+
+async function updateEmailFollowUpStatus(draftId: number, action: string) {
+  const rows = action === "opened"
+    ? await db.sql`UPDATE email_drafts d
+      SET follow_up_opened_at = NOW(), updated_at = NOW()
+      WHERE d.id = ${draftId}
+        AND d.status = 'Sent'
+        AND d.sent_at <= NOW() - INTERVAL '5 days'
+        AND d.follow_up_sent_at IS NULL
+        AND d.follow_up_skipped_at IS NULL
+        AND EXISTS (
+          SELECT 1 FROM lead_contacts l
+          WHERE l.id = d.lead_id AND l.outreach_status NOT IN ('Replied', 'Closed')
+        )
+      RETURNING d.*`
+    : action === "sent"
+      ? await db.sql`UPDATE email_drafts d
+        SET follow_up_sent_at = NOW(), updated_at = NOW()
+        WHERE d.id = ${draftId}
+          AND d.status = 'Sent'
+          AND d.sent_at <= NOW() - INTERVAL '5 days'
+          AND d.follow_up_sent_at IS NULL
+          AND d.follow_up_skipped_at IS NULL
+          AND EXISTS (
+            SELECT 1 FROM lead_contacts l
+            WHERE l.id = d.lead_id AND l.outreach_status NOT IN ('Replied', 'Closed')
+          )
+        RETURNING d.*`
+      : action === "skip"
+        ? await db.sql`UPDATE email_drafts d
+          SET follow_up_skipped_at = NOW(), updated_at = NOW()
+          WHERE d.id = ${draftId}
+            AND d.status = 'Sent'
+            AND d.sent_at <= NOW() - INTERVAL '5 days'
+            AND d.follow_up_sent_at IS NULL
+            AND d.follow_up_skipped_at IS NULL
+            AND EXISTS (
+              SELECT 1 FROM lead_contacts l
+              WHERE l.id = d.lead_id AND l.outreach_status NOT IN ('Replied', 'Closed')
+            )
+          RETURNING d.*`
+        : [];
+  const followUp = rows[0];
+  if (!followUp) return json({ detail: "Follow-up not found, not due, or already completed." }, 404);
+  if (action === "sent") {
+    await db.sql`UPDATE lead_contacts SET outreach_status = 'Contacted', updated_at = NOW()
+      WHERE id = ${followUp.lead_id} AND outreach_status NOT IN ('Replied', 'Closed')`;
+  }
+  return json(followUp);
 }
 
 async function listLeads() {
@@ -610,6 +756,13 @@ export default async (request: Request) => {
   }
   if (path === "/email/drafts" && request.method === "GET") return json(await listEmailDrafts());
   if (path === "/email/drafts/generate" && request.method === "POST") return generateEmailDrafts(request);
+  if (path === "/email/follow-ups" && request.method === "GET") return json(await listEmailFollowUps());
+  const followUpMatch = path.match(/^\/email\/follow-ups\/(\d+)$/);
+  if (followUpMatch && request.method === "PUT") return updateEmailFollowUp(request, Number(followUpMatch[1]));
+  const followUpActionMatch = path.match(/^\/email\/follow-ups\/(\d+)\/(opened|sent|skip)$/);
+  if (followUpActionMatch && request.method === "POST") {
+    return updateEmailFollowUpStatus(Number(followUpActionMatch[1]), followUpActionMatch[2]);
+  }
   const draftMatch = path.match(/^\/email\/drafts\/(\d+)$/);
   if (draftMatch && request.method === "PUT") return updateEmailDraft(request, Number(draftMatch[1]));
   const draftActionMatch = path.match(/^\/email\/drafts\/(\d+)\/(opened|sent|skip)$/);

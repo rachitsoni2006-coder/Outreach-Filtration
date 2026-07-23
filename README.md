@@ -15,12 +15,18 @@ The dashboard provides:
 - A daily Batch 1 queue sorted by lead score.
 - Search and filtering by batch, priority, and outreach status.
 - Lead details with the recommended outreach angle.
+- Human-reviewed Gmail drafts and sender-account selection.
+- A five-day follow-up queue for messages already marked as sent.
 - Email and LinkedIn actions.
 - Outreach status tracking.
 - Batch distribution and audience summaries.
 - CSV import and batch export controls.
 
 The static dashboard is in `frontend/` and is ready for Netlify. Before deploying it separately from the API, set `apiBaseUrl` in `frontend/config.js` to the hosted FastAPI URL and add the Netlify domain to `FRONTEND_ORIGINS` in the API environment.
+
+### Follow-up workflow
+
+Signal never sends email automatically. After an initial draft is opened in Gmail, send it manually and click **Mark sent** in Signal. Five days later, that lead appears in **Follow-up queue** with an editable reminder. Review it, open it in Gmail, send it, and click **Mark follow-up sent**. A lead marked `Replied` or `Closed` is never changed back to `Contacted` by the follow-up action.
 
 ## Setup
 
