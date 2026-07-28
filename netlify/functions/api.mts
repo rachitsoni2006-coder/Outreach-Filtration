@@ -242,25 +242,22 @@ function draftCopyFor(lead: Record<string, unknown>) {
       ? `Software engineering internship — ${company}`
       : `Exploring an internship at ${company}`;
 
-  const focus = segment === "Campus/Early Careers"
-    ? `I wanted to ask whether ${company} has an internship, graduate, or early-career hiring path I should follow.`
-    : segment === "Recruiting/Talent"
-      ? `I wanted to ask about the right process for software engineering or security-focused internship opportunities at ${company}.`
-      : segment === "Technical Manager"
-        ? `I have been building software projects with a focus on reliable systems and practical security, and I wanted to ask whether your team considers interns or project contributors.`
-        : segment === "Founder/Leadership"
-          ? `I enjoy working hands-on, learning quickly, and contributing wherever a small team needs momentum. I wanted to ask whether there may be an internship or project opportunity at ${company}.`
-          : `I am exploring software engineering internships and would appreciate your guidance on the best team or application path at ${company}.`;
-
   const body = [
     `Hi ${firstName},`,
     "",
-    `I came across your work as ${title} at ${company} and wanted to reach out. ${focus}`,
+    "My name is Rachit Soni, and I’m currently pursuing a B.Tech in Computer Science Engineering (Cyber Security) at Manipal University Jaipur. Recently, I completed an Information Security internship at LG Electronics. I’m passionate about solving complex data structure problems and building cybersecurity and networking projects.",
+    "",
+    `I came across your work as ${title} at ${company} and wanted to reach out. I have been building software projects with a focus on reliable systems and practical security, and I wanted to ask whether your team considers interns or project contributors.`,
     "",
     "If there is a suitable person or process I should contact, I would really appreciate your guidance. I would be happy to share a concise resume and a few relevant projects.",
     "",
-    "Best,",
+    "Kind regards,",
     "Rachit Soni",
+    "B.Tech CSE (Cyber Security)",
+    "Manipal University Jaipur",
+    "Email: rachitsoni.work@gmail.com",
+    "Phone: +91-8130637002",
+    "LinkedIn: https://www.linkedin.com/in/rachit-soni-062907164/",
   ].join("\n");
 
   return { subject, body };
