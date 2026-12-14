@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Signal — Pilot admin</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="student.css">
+    <script type="module" src="admin.js"></script>
+  </head>
+  <body class="pilot-page">
+    <header class="pilot-header">
+      <a class="brand" href="./">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span><strong>Signal</strong><small>Pilot admin</small></span>
+      </a>
+      <a href="./">Student page ↗</a>
+    </header>
+    <main class="pilot-admin">
+      <section class="pilot-card">
+        <div class="pilot-admin-heading">
+          <h1>Shortlist requests</h1>
+          <p>Review student preferences, add matches, and publish each shortlist.</p>
+        </div>
+        <form id="admin-login">
+          <label for="admin-key">Local admin key</label>
+          <input id="admin-key" name="key" type="password" required autocomplete="off">
+          <button class="button button-primary" type="submit">Open request queue</button>
+        </form>
+        <p class="pilot-note" id="admin-message" role="status"></p>
+        <div id="admin-queue" hidden>
+          <button class="button button-secondary" id="refresh-queue" type="button">Refresh queue</button>
+          <div id="request-list"></div>
+        </div>
+      </section>
+    </main>
+    <template id="editor-template">
+      <button class="button button-secondary find-opportunities" type="button">Find opportunities</button>
+      <p class="pilot-note discovery-status" role="status"></p>
+      <div class="discovery-results"></div>
+      <form class="match-form">
+        <label>Company<input name="company" required maxlength="100"></label>
+        <label>Why it fits<textarea name="reason" required maxlength="600" rows="2"></textarea></label>
+        <label>Official application or careers link<input name="apply_url" type="url" required maxlength="1000"></label>
+        <label>Source link<input name="source_url" type="url" required maxlength="1000" placeholder="Official listing or programme page"></label>
+        <label>Checked date<input name="checked_on" type="date" required></label>
+        <label>Published application email <span>(optional)</span><input name="recruiting_email" type="email" maxlength="254"></label>
+        <label>Outreach draft <span>(optional)</span><textarea name="draft" maxlength="2500" rows="3"></textarea></label>
+        <button class="button button-secondary generate-draft" type="button">Generate draft</button>
+        <button class="button button-secondary" type="submit">Add match</button>
+      </form>
+      <button class="button button-primary publish-button" type="button">Publish shortlist</button>
+      <p class="pilot-note request-feedback" role="status"></p>
+    </template>
+  </body>
+</html>

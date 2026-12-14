@@ -24,6 +24,17 @@ The dashboard provides:
 
 The static dashboard is in `frontend/` and is ready for Netlify. Before deploying it separately from the API, set `apiBaseUrl` in `frontend/config.js` to the hosted FastAPI URL and add the Netlify domain to `FRONTEND_ORIGINS` in the API environment.
 
+### Student shortlist pilot
+
+The Netlify site serves the student form at `/student/` and the operator queue at
+`/student/admin.html`. The queue uses the existing Signal workspace password.
+Students return in the same browser to see their own request and any published
+matches. Discovery checks a curated list of official Delhi NCR cybersecurity
+sources, and students review drafts before contacting employers themselves.
+
+To run the separate local SQLite pilot, use `python3 scripts/student_pilot.py`
+from the project folder. This keeps local requests separate from Netlify.
+
 ### Follow-up workflow
 
 Signal never sends email automatically. After an initial draft is opened in Gmail, send it manually and click **Mark sent** in Signal. Five days later, that lead appears in **Follow-up queue** with an editable reminder. Review it, open it in Gmail, send it, and click **Mark follow-up sent**. A lead marked `Replied` or `Closed` is never changed back to `Contacted` by the follow-up action.

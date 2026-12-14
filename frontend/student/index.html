@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Signal — Internship shortlist</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="student.css">
+    <script type="module" src="student.js"></script>
+  </head>
+  <body class="pilot-page">
+    <header class="pilot-header">
+      <a class="brand" href="./" aria-label="Signal student preview">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span><strong>Signal</strong><small>Student preview</small></span>
+      </a>
+      <a href="../">Outreach dashboard ↗</a>
+    </header>
+    <main class="pilot-layout">
+      <section class="pilot-intro" aria-labelledby="pilot-title">
+        <p class="eyebrow">Internship shortlist</p>
+        <h1 id="pilot-title">Find internships worth <em>applying for.</em></h1>
+        <p>Get a researched shortlist for your role, location, and start date, with application links and drafts you can make your own.</p>
+        <a class="pilot-form-jump" href="#request-title">Request a shortlist ↓</a>
+        <ol class="pilot-steps">
+          <li><strong>Share your preferences</strong><span>Pick a role, location and start date.</span></li>
+          <li><strong>Get a researched shortlist</strong><span>Review relevant companies and official ways to apply.</span></li>
+          <li><strong>Review your outreach</strong><span>Decide what to send from your own email account.</span></li>
+        </ol>
+      </section>
+      <section class="pilot-card" aria-labelledby="request-title">
+        <h2 id="request-title">Request a shortlist</h2>
+        <p class="pilot-note">Pilot access. Return in this browser to check your shortlist. Share only role preferences and relevant skills.</p>
+        <form id="request-form">
+          <label for="target-role">Target internship role</label>
+          <input id="target-role" name="role" type="text" maxlength="100" placeholder="e.g. Cybersecurity intern" required>
+          <label for="target-location">Preferred location</label>
+          <input id="target-location" name="location" type="text" maxlength="100" placeholder="e.g. Jaipur, Bengaluru or remote" required>
+          <label for="availability">When can you start?</label>
+          <input id="availability" name="availability" type="text" maxlength="80" placeholder="e.g. May 2027" required>
+          <label for="skills">Skills or interests <span>(optional)</span></label>
+          <textarea id="skills" name="skills" maxlength="400" rows="3" placeholder="e.g. Networking, Python, cloud security"></textarea>
+          <button class="button button-primary" type="submit">Submit request <span aria-hidden="true">→</span></button>
+        </form>
+        <p class="pilot-note" id="form-message" role="status"></p>
+        <section id="saved-request" aria-labelledby="saved-title" hidden>
+          <h3 id="saved-title">Your request</h3>
+          <p id="request-status"></p>
+          <dl id="request-summary"></dl>
+          <div id="shortlist" aria-label="Internship shortlist"></div>
+          <button class="button button-secondary" id="refresh-request" type="button">Check for updates</button>
+        </section>
+      </section>
+    </main>
+  </body>
+</html>

@@ -1,5 +1,6 @@
 import { getDatabase } from "@netlify/database";
 import { readSheet } from "read-excel-file/universal";
+import { handleStudentPilot } from "../lib/student-api.mts";
 
 const db = getDatabase();
 const SESSION_COOKIE = "signal_session";
@@ -726,9 +727,14 @@ async function importLeads(request: Request) {
   });
 }
 
-export default async (request: Request) => {
+export default async (request: Request, context?: { ip?: string }) => {
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/api/, "") || "/";
+
+  if (path.startsWith("/student-pilot/")) {
+    return handleStudentPilot(request, path.slice("/student-pilot".length), db,
+      () => hasValidSession(request), context?.ip || "unknown", process.env.SIGNAL_SESSION_SECRET);
+  }
 
   if (path === "/auth/login" && request.method === "POST") {
     const { password } = await request.json().catch(() => ({ password: "" }));
